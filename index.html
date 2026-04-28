@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Data Source Agent — Column Mapping & Verification</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #080c14;
+    --surface:   #0d1220;
+    --surface2:  #111827;
+    --border:    #1e2d45;
+    --border2:   #243550;
+    --accent:    #00d4ff;
+    --accent2:   #0099bb;
+    --green:     #00e5a0;
+    --yellow:    #ffc84a;
+    --red:       #ff4f6d;
+    --purple:    #a78bfa;
+    --text:      #e2eaf6;
+    --muted:     #5a7090;
+    --muted2:    #3a5070;
+    --font-head: 'Syne', sans-serif;
+    --font-mono: 'Space Mono', monospace;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+
+  /* ── NOISE OVERLAY ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 0;
+  }
+
+  /* ── HEADER ── */
+  .header {
+    position: relative;
+    padding: 48px 0 40px;
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .header::after {
+    content: '';
+    position: absolute;
+    bottom: -1px; left: 50%; transform: translateX(-50%);
+    width: 200px; height: 1px;
+    background: var(--accent);
+    box-shadow: 0 0 20px var(--accent);
+  }
+  .header-glow {
+    position: absolute;
+    top: -60px; left: 50%; transform: translateX(-50%);
+    width: 500px; height: 200px;
+    background: radial-gradient(ellipse, #00d4ff18 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .badge {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    padding: 4px 12px;
+    border-radius: 2px;
+    margin-bottom: 20px;
+    text-transform: uppercase;
+  }
+  .header h1 {
+    font-family: var(--font-head);
+    font-size: clamp(28px, 5vw, 52px);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    color: var(--text);
+    margin-bottom: 12px;
+  }
+  .header h1 span { color: var(--accent); }
+  .header p {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+    max-width: 500px;
+    margin: 0 auto;
+  }
+
+  /* ── LAYOUT ── */
+  .container { max-width: 1100px; margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+  .main { padding: 48px 0; display: grid; gap: 32px; }
+
+  /* ── SECTION LABELS ── */
+  .section-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .section-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  /* ── CARDS ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 24px;
+    position: relative;
+  }
+  .card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, var(--accent), transparent);
+    border-radius: 4px 4px 0 0;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .card:focus-within::before { opacity: 1; }
+
+  /* ── INPUTS ── */
+  textarea, input[type=text] {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    padding: 12px 14px;
+    outline: none;
+    resize: vertical;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    line-height: 1.7;
+  }
+  textarea:focus, input[type=text]:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px #00d4ff12;
+  }
+  textarea::placeholder, input::placeholder { color: var(--muted2); }
+
+  /* ── TABLE ROW ── */
+  .table-row {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 16px;
+    margin-bottom: 12px;
+    position: relative;
+    transition: border-color 0.2s;
+  }
+  .table-row:hover { border-color: var(--border2); }
+  .table-row-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .table-num {
+    font-size: 10px;
+    color: var(--accent);
+    letter-spacing: 0.1em;
+    min-width: 48px;
+  }
+  .table-row input[type=text] { background: var(--surface); }
+  .remove-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    width: 28px; height: 28px;
+    border-radius: 3px;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.2s;
+  }
+  .remove-btn:hover { border-color: var(--red); color: var(--red); }
+
+  /* ── BUTTONS ── */
+  .btn-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+
+  .btn {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 10px 20px;
+    border-radius: 3px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+  .btn-ghost {
+    background: transparent;
+    border-color: var(--border2);
+    color: var(--muted);
+  }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  .btn-outline {
+    background: transparent;
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .btn-outline:hover { background: #00d4ff12; }
+
+  .btn-primary {
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: 700;
+    border-color: var(--accent);
+    position: relative;
+    overflow: hidden;
+  }
+  .btn-primary::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, #ffffff30, transparent);
+    transform: translateX(-100%);
+    transition: transform 0.4s;
+  }
+  .btn-primary:hover::after { transform: translateX(100%); }
+  .btn-primary:hover { background: #00bbdd; box-shadow: 0 0 20px #00d4ff40; }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary:disabled::after { display: none; }
+
+  /* ── FILE UPLOAD ── */
+  .upload-zone {
+    border: 1px dashed var(--border2);
+    border-radius: 3px;
+    padding: 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .upload-zone:hover { border-color: var(--accent); color: var(--accent); background: #00d4ff06; }
+  .upload-zone.has-file { border-color: var(--green); color: var(--green); background: #00e5a008; }
+  .upload-zone .icon { font-size: 24px; margin-bottom: 8px; display: block; }
+  input[type=file] { display: none; }
+
+  /* ── MODE TABS ── */
+  .mode-tabs {
+    display: flex;
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+    width: fit-content;
+    margin-bottom: 20px;
+  }
+  .mode-tab {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 8px 20px;
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    transition: all 0.2s;
+    border-right: 1px solid var(--border);
+  }
+  .mode-tab:last-child { border-right: none; }
+  .mode-tab.active { background: var(--accent); color: var(--bg); font-weight: 700; }
+
+  /* ── CHECKLIST ── */
+  .checklist { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .check-item {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 6px 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-size: 11px;
+    color: var(--muted);
+    user-select: none;
+  }
+  .check-item:hover { border-color: var(--border2); color: var(--text); }
+  .check-item.checked { border-color: var(--accent); color: var(--accent); background: #00d4ff0a; }
+  .check-item .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--muted2);
+    flex-shrink: 0;
+  }
+  .check-item.checked .dot { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+
+  /* ── ERROR ── */
+  .error-box {
+    display: none;
+    background: #ff4f6d0e;
+    border: 1px solid #ff4f6d40;
+    border-radius: 3px;
+    padding: 12px 16px;
+    color: var(--red);
+    font-size: 12px;
+  }
+
+  /* ── PROMPT PREVIEW ── */
+  .prompt-preview {
+    display: none;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 3px;
+    padding: 16px;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.8;
+    max-height: 300px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* ── STEP INDICATOR ── */
+  .steps {
+    display: flex;
+    gap: 0;
+    margin-bottom: 36px;
+    overflow-x: auto;
+  }
+  .step {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 20px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 2px solid var(--border);
+    flex-shrink: 0;
+  }
+  .step.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .step .num {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    border: 1px solid currentColor;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px;
+  }
+
+  /* ── GRID ── */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 700px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  /* ── FOOTER ── */
+  .footer {
+    border-top: 1px solid var(--border);
+    padding: 24px 0;
+    text-align: center;
+    font-size: 11px;
+    color: var(--muted2);
+    letter-spacing: 0.05em;
+  }
+  .footer a { color: var(--muted); text-decoration: none; }
+  .footer a:hover { color: var(--accent); }
+
+  /* ── INFO BOX ── */
+  .info-box {
+    background: #00d4ff08;
+    border: 1px solid #00d4ff25;
+    border-radius: 3px;
+    padding: 14px 16px;
+    font-size: 12px;
+    color: #7ecfdf;
+    line-height: 1.7;
+  }
+  .info-box strong { color: var(--accent); }
+
+  /* ── TAG ── */
+  .tag {
+    display: inline-block;
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 2px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .tag-green { background: #00e5a015; color: var(--green); border: 1px solid #00e5a030; }
+  .tag-yellow { background: #ffc84a15; color: var(--yellow); border: 1px solid #ffc84a30; }
+  .tag-red { background: #ff4f6d15; color: var(--red); border: 1px solid #ff4f6d30; }
+  .tag-blue { background: #00d4ff15; color: var(--accent); border: 1px solid #00d4ff30; }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+
+  /* ── SPIN ── */
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spinner {
+    width: 14px; height: 14px;
+    border: 2px solid #00000040;
+    border-top-color: var(--bg);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: inline-block;
+  }
+
+  /* ── PULSE ── */
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+  .pulse { animation: pulse 2s ease-in-out infinite; }
+
+  /* ── FADE IN ── */
+  @keyframes fadeUp { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+  .fade-up { animation: fadeUp 0.4s ease forwards; }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="header">
+  <div class="header-glow"></div>
+  <div class="container">
+    <div class="badge">v2.0 — Data Intelligence</div>
+    <h1>Data Source <span>Agent</span></h1>
+    <p>Column mapping, source verification & developer output comparison — powered by Claude</p>
+  </div>
+</div>
+
+<div class="container">
+<div class="main">
+
+  <!-- STEP INDICATOR -->
+  <div class="steps">
+    <div class="step active" id="step1"><div class="num">1</div> Schema Input</div>
+    <div class="step" id="step2"><div class="num">2</div> User Story</div>
+    <div class="step" id="step3"><div class="num">3</div> Analysis Config</div>
+    <div class="step" id="step4"><div class="num">4</div> Run Agent</div>
+  </div>
+
+  <!-- STEP 1: SCHEMA INPUT -->
+  <div class="card">
+    <div class="section-label">Step 01 — Schema / Data Tables</div>
+
+    <div class="mode-tabs">
+      <button class="mode-tab active" onclick="setSchemaMode('manual')">Manual Entry</button>
+      <button class="mode-tab" onclick="setSchemaMode('csv')">Upload CSV / Schema</button>
+      <button class="mode-tab" onclick="setSchemaMode('sql')">Paste SQL DDL</button>
+    </div>
+
+    <!-- Manual -->
+    <div id="mode-manual">
+      <div id="tables-container"></div>
+      <div class="btn-row" style="margin-top:4px;">
+        <button class="btn btn-ghost" onclick="addTableRow()">+ Add table</button>
+      </div>
+    </div>
+
+    <!-- CSV Upload -->
+    <div id="mode-csv" style="display:none;">
+      <div class="info-box" style="margin-bottom:16px;">
+        Upload your <strong>schema/columns CSV</strong> (format: table_name, column_name) or a raw data CSV — headers will be extracted automatically. You can upload multiple files.
+      </div>
+      <div class="grid-2">
+        <label>
+          <div class="upload-zone" id="csv-zone1" onclick="document.getElementById('csv-file1').click()">
+            <span class="icon">📄</span>
+            <div>Click to upload schema CSV</div>
+            <div style="font-size:10px; margin-top:4px; opacity:0.6;">table_name, column_name, ...</div>
+          </div>
+          <input type="file" id="csv-file1" accept=".csv,.tsv,.txt" onchange="loadSchemaCSV(event,'csv-zone1','csv-preview1')">
+        </label>
+        <label>
+          <div class="upload-zone" id="csv-zone2" onclick="document.getElementById('csv-file2').click()">
+            <span class="icon">📄</span>
+            <div>Click to upload a second source (optional)</div>
+          </div>
+          <input type="file" id="csv-file2" accept=".csv,.tsv,.txt" onchange="loadSchemaCSV(event,'csv-zone2','csv-preview2')">
+        </label>
+      </div>
+      <div id="csv-preview1" style="margin-top:12px;"></div>
+      <div id="csv-preview2" style="margin-top:8px;"></div>
+    </div>
+
+    <!-- SQL DDL -->
+    <div id="mode-sql" style="display:none;">
+      <div class="info-box" style="margin-bottom:12px;">
+        Paste your <strong>CREATE TABLE</strong> statements or any SQL DDL. The agent will extract table and column names automatically.
+      </div>
+      <textarea id="sql-input" rows="10" placeholder="CREATE TABLE exam_progress (&#10;  id INT PRIMARY KEY,&#10;  exam_id INT,&#10;  user_id INT,&#10;  official_result DECIMAL(5,2),&#10;  net_result DECIMAL(5,2),&#10;  ...&#10;);"></textarea>
+    </div>
+  </div>
+
+  <!-- STEP 2: USER STORY -->
+  <div class="card">
+    <div class="section-label">Step 02 — User Story / Requirement</div>
+    <textarea id="user-story" rows="7" placeholder="Paste your full user story, acceptance criteria, or data requirement here...&#10;&#10;Example:&#10;As a Coordinator, I need one consolidated row per student with mock results in scheduled order (Official Result, Percentile, Net Correct, Assigned Tutor), so I can compare students without excessive scrolling."></textarea>
+  </div>
+
+  <!-- STEP 3: DEVELOPER OUTPUT (OPTIONAL) -->
+  <div class="card">
+    <div class="section-label">Step 03 — Developer Output (Optional — for Verification)</div>
+    <div class="info-box" style="margin-bottom:16px;">
+      Upload the <strong>actual file the developer produced</strong> (Excel, CSV). The agent will compare it against your schema and user story — flagging correct picks, wrong sources, missing fields, and bugs like ordering issues.
+    </div>
+    <label>
+      <div class="upload-zone" id="dev-zone" onclick="document.getElementById('dev-file').click()">
+        <span class="icon">🔍</span>
+        <div>Click to upload developer output (Excel / CSV)</div>
+        <div style="font-size:10px; margin-top:4px; opacity:0.6;">Used for comparison & bug detection</div>
+      </div>
+      <input type="file" id="dev-file" accept=".csv,.xlsx,.xls,.txt" onchange="loadDevFile(event)">
+    </label>
+    <div id="dev-preview" style="margin-top:12px;"></div>
+  </div>
+
+  <!-- STEP 4: ANALYSIS CONFIG -->
+  <div class="card">
+    <div class="section-label">Step 04 — Analysis Options</div>
+    <p style="color:var(--muted); font-size:12px; margin-bottom:14px;">Select what you want the agent to analyse:</p>
+    <div class="checklist" id="checklist">
+      <div class="check-item checked" data-key="mapping" onclick="toggleCheck(this)">
+        <div class="dot"></div> Column Mapping
+      </div>
+      <div class="check-item checked" data-key="best_source" onclick="toggleCheck(this)">
+        <div class="dot"></div> Best Source Recommendation
+      </div>
+      <div class="check-item checked" data-key="ambiguity" onclick="toggleCheck(this)">
+        <div class="dot"></div> Ambiguity / Duplicate Sources
+      </div>
+      <div class="check-item checked" data-key="gaps" onclick="toggleCheck(this)">
+        <div class="dot"></div> Gap Detection (missing fields)
+      </div>
+      <div class="check-item checked" data-key="join_path" onclick="toggleCheck(this)">
+        <div class="dot"></div> Join Path Suggestion
+      </div>
+      <div class="check-item checked" data-key="bugs" onclick="toggleCheck(this)">
+        <div class="dot"></div> Bug Detection (if dev file uploaded)
+      </div>
+      <div class="check-item checked" data-key="warnings" onclick="toggleCheck(this)">
+        <div class="dot"></div> Data Quality Warnings
+      </div>
+      <div class="check-item" data-key="sql" onclick="toggleCheck(this)">
+        <div class="dot"></div> Draft SQL Query
+      </div>
+      <div class="check-item" data-key="powerbi" onclick="toggleCheck(this)">
+        <div class="dot"></div> Power BI Schema Notes
+      </div>
+    </div>
+  </div>
+
+  <!-- PROMPT PREVIEW + RUN -->
+  <div class="card">
+    <div class="section-label">Step 05 — Run Agent</div>
+
+    <div class="error-box" id="error-box"></div>
+
+    <div class="btn-row" style="margin-bottom:16px;">
+      <button class="btn btn-ghost" onclick="togglePreview()">👁 Preview Prompt</button>
+      <button class="btn btn-ghost" onclick="copyPrompt()">📋 Copy Prompt</button>
+      <button class="btn btn-primary" id="run-btn" onclick="runAgent()">
+        ▶ &nbsp;Send to Claude
+      </button>
+    </div>
+
+    <div class="info-box" style="margin-bottom:16px;">
+      <strong>How it works:</strong> Clicking "Send to Claude" fires the full structured prompt into this Claude chat session. Claude will respond below with the complete analysis — column mapping, source verification, gaps, join paths, and bug report.
+    </div>
+
+    <div id="prompt-preview" class="prompt-preview"></div>
+  </div>
+
+</div>
+</div>
+
+<!-- FOOTER -->
+<div class="footer">
+  <div class="container">
+    <p>Data Source Agent &nbsp;·&nbsp; Built for HealthCademia / HS1 &nbsp;·&nbsp;
+    <a href="https://github.com" target="_blank">GitHub</a> &nbsp;·&nbsp;
+    Powered by Claude (Anthropic)</p>
+  </div>
+</div>
+
+<script>
+// ── STATE ──────────────────────────────────────────────────────────────────
+let schemaMode = 'manual';
+let tableCount = 0;
+let csvSchemas = {};   // { zoneId: { name, content } }
+let devFileContent = '';
+let devFileName = '';
+let showingPreview = false;
+
+// ── INIT ──────────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  addTableRow();
+});
+
+// ── SCHEMA MODE ───────────────────────────────────────────────────────────
+function setSchemaMode(mode) {
+  schemaMode = mode;
+  ['manual','csv','sql'].forEach(m => {
+    document.getElementById('mode-' + m).style.display = m === mode ? 'block' : 'none';
+  });
+  document.querySelectorAll('.mode-tab').forEach((btn, i) => {
+    btn.classList.toggle('active', ['manual','csv','sql'][i] === mode);
+  });
+}
+
+// ── TABLE ROWS ────────────────────────────────────────────────────────────
+function addTableRow(name='', cols='') {
+  tableCount++;
+  const container = document.getElementById('tables-container');
+  const div = document.createElement('div');
+  div.className = 'table-row fade-up';
+  div.id = 'tr-' + tableCount;
+  div.innerHTML = `
+    <div class="table-row-header">
+      <span class="table-num">TBL ${String(tableCount).padStart(2,'0')}</span>
+      <input type="text" placeholder="Table name (e.g. exam_progress, users, course_relation)" value="${name}">
+      <button class="remove-btn" onclick="removeTableRow('tr-${tableCount}')" title="Remove">×</button>
+    </div>
+    <textarea rows="4" placeholder="Paste column names or sample data here&#10;e.g. id, exam_id, user_id, official_result, net_result, correct_answers, incorrect_answers, blanks, compilation_date, progress_status">${cols}</textarea>
+  `;
+  container.appendChild(div);
+}
+
+function removeTableRow(id) {
+  const el = document.getElementById(id);
+  if (el) el.remove();
+}
+
+// ── CSV UPLOAD ────────────────────────────────────────────────────────────
+function loadSchemaCSV(event, zoneId, previewId) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const text = ev.target.result;
+    const lines = text.split('\n').filter(Boolean);
+    const header = lines[0].toLowerCase();
+
+    let content = '';
+    // Detect if it's a schema CSV (table_name, column_name format)
+    if (header.includes('table_name') && header.includes('column_name')) {
+      // Group by table
+      const rows = lines.slice(1).map(l => l.split(',').map(s => s.trim().replace(/"/g,'')));
+      const tables = {};
+      rows.forEach(r => {
+        if (r[0] && r[1]) {
+          if (!tables[r[0]]) tables[r[0]] = [];
+          tables[r[0]].push(r[1]);
+        }
+      });
+      content = Object.entries(tables)
+        .map(([t, cols]) => `TABLE: "${t}"\nColumns: ${cols.join(', ')}`)
+        .join('\n\n');
+      const tableCount = Object.keys(tables).length;
+      const colCount = lines.length - 1;
+
+      document.getElementById(zoneId).classList.add('has-file');
+      document.getElementById(zoneId).innerHTML =
+        `<span class="icon">✅</span><div>${file.name}</div><div style="font-size:10px;margin-top:4px">${tableCount} tables · ${colCount} columns extracted</div>`;
+    } else {
+      // Raw data CSV — extract headers + samples
+      const headers = lines[0];
+      const samples = lines.slice(1, 4).join('\n');
+      content = `TABLE: "${file.name.replace(/\.[^.]+$/, '')}"\nHeaders: ${headers}\nSample rows:\n${samples}`;
+
+      document.getElementById(zoneId).classList.add('has-file');
+      document.getElementById(zoneId).innerHTML =
+        `<span class="icon">✅</span><div>${file.name}</div><div style="font-size:10px;margin-top:4px">${lines.length - 1} rows · ${lines[0].split(',').length} columns</div>`;
+    }
+
+    csvSchemas[zoneId] = { name: file.name, content };
+
+    // Show preview
+    const prevEl = document.getElementById(previewId);
+    prevEl.innerHTML = `<div class="prompt-preview" style="display:block;max-height:140px;">${escapeHtml(content.slice(0, 800))}${content.length > 800 ? '\n...' : ''}</div>`;
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+// ── DEV FILE UPLOAD ───────────────────────────────────────────────────────
+function loadDevFile(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  devFileName = file.name;
+
+  const reader = new FileReader();
+
+  if (file.name.endsWith('.csv') || file.name.endsWith('.txt')) {
+    reader.onload = ev => {
+      const text = ev.target.result;
+      const lines = text.split('\n').filter(Boolean);
+      devFileContent = `FILE: "${file.name}"\nRows: ${lines.length - 1}\nHeaders (Row 1): ${lines[0]}\nHeaders (Row 2): ${lines[1] || ''}\nSample data rows:\n${lines.slice(2, 5).join('\n')}`;
+      showDevPreview(file.name, lines.length);
+    };
+    reader.readAsText(file);
+  } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+    // For Excel, we just note the file name and tell Claude to expect it described
+    reader.onload = ev => {
+      // Try to read as text to get some content
+      const text = ev.target.result;
+      devFileContent = `FILE: "${file.name}" (Excel)\nNote: Excel file uploaded. Based on file name and context, describe the structure as observed.`;
+      showDevPreview(file.name, '?');
+    };
+    reader.readAsText(file);
+  }
+  event.target.value = '';
+}
+
+function showDevPreview(name, rows) {
+  const zone = document.getElementById('dev-zone');
+  zone.classList.add('has-file');
+  zone.innerHTML = `<span class="icon">✅</span><div>${name}</div><div style="font-size:10px;margin-top:4px;color:var(--green)">Developer output loaded — will be compared against schema & user story</div>`;
+
+  const prev = document.getElementById('dev-preview');
+  if (devFileContent) {
+    prev.innerHTML = `<div class="prompt-preview" style="display:block;max-height:120px;">${escapeHtml(devFileContent.slice(0, 600))}</div>`;
+  }
+}
+
+// ── CHECKLIST ─────────────────────────────────────────────────────────────
+function toggleCheck(el) {
+  el.classList.toggle('checked');
+}
+
+function getCheckedOptions() {
+  return Array.from(document.querySelectorAll('.check-item.checked'))
+    .map(el => el.dataset.key);
+}
+
+// ── BUILD PROMPT ──────────────────────────────────────────────────────────
+function buildPrompt() {
+  const story = document.getElementById('user-story').value.trim();
+  const options = getCheckedOptions();
+
+  let schemaText = '';
+
+  if (schemaMode === 'manual') {
+    const rows = Array.from(document.querySelectorAll('.table-row'));
+    const tables = rows.map(r => ({
+      name: r.querySelector('input').value.trim(),
+      cols: r.querySelector('textarea').value.trim()
+    })).filter(t => t.cols);
+    schemaText = tables.map(t => `TABLE: "${t.name || 'unnamed'}"\n${t.cols}`).join('\n\n---\n\n');
+  } else if (schemaMode === 'csv') {
+    schemaText = Object.values(csvSchemas).map(s => s.content).join('\n\n---\n\n');
+  } else if (schemaMode === 'sql') {
+    schemaText = `SQL DDL:\n${document.getElementById('sql-input').value.trim()}`;
+  }
+
+  const lines = [];
+  lines.push('You are a Data Source Mapping Agent. Perform a thorough structured analysis.');
+  lines.push('');
+  lines.push('=== DATA SCHEMA ===');
+  lines.push(schemaText || '(no schema provided)');
+
+  if (devFileContent) {
+    lines.push('');
+    lines.push('=== DEVELOPER OUTPUT (for comparison & verification) ===');
+    lines.push(devFileContent);
+  }
+
+  lines.push('');
+  lines.push('=== USER STORY / REQUIREMENT ===');
+  lines.push(story || '(no user story provided)');
+
+  lines.push('');
+  lines.push('=== ANALYSIS REQUESTED ===');
+  if (options.includes('mapping'))     lines.push('1. COLUMN MAPPING — For every field the user story requires, identify ALL matching columns across all tables. State table name, column name, confidence (high/medium/low), and reason.');
+  if (options.includes('best_source')) lines.push('2. BEST SOURCE — For each required field, recommend the single best source with justification.');
+  if (options.includes('ambiguity'))   lines.push('3. AMBIGUITY — Flag any cases where multiple columns/tables could satisfy the same requirement.');
+  if (options.includes('gaps'))        lines.push('4. GAP DETECTION — List any required fields from the user story that have NO matching column in the schema. Mark clearly as MISSING.');
+  if (options.includes('join_path'))   lines.push('5. JOIN PATH — Write out the full table join chain needed to produce the final report (table → join key → table).');
+  if (options.includes('bugs') && devFileContent) lines.push('6. BUG DETECTION — Compare the developer output against the schema and user story. Flag: wrong source columns, missing fields, incorrect ordering (e.g. alphabetical vs scheduled), duplicate rows, and any other discrepancies.');
+  if (options.includes('warnings'))    lines.push('7. DATA QUALITY WARNINGS — Note any fields needing transformation, type conversion, or that may have data quality risks.');
+  if (options.includes('sql'))         lines.push('8. SQL DRAFT — Write a draft SQL query that produces the report described in the user story using the identified source columns.');
+  if (options.includes('powerbi'))     lines.push('9. POWER BI NOTES — Comment on schema stability for Power BI: static vs dynamic columns, refresh strategy, and any model-breaking risks.');
+
+  lines.push('');
+  lines.push('Present findings in clearly labelled sections. Use tables where appropriate.');
+
+  return lines.join('\n');
+}
+
+// ── PREVIEW ───────────────────────────────────────────────────────────────
+function togglePreview() {
+  const el = document.getElementById('prompt-preview');
+  showingPreview = !showingPreview;
+  if (showingPreview) {
+    el.style.display = 'block';
+    el.textContent = buildPrompt();
+  } else {
+    el.style.display = 'none';
+  }
+}
+
+function copyPrompt() {
+  const prompt = buildPrompt();
+  navigator.clipboard.writeText(prompt).then(() => {
+    const btn = event.target;
+    btn.textContent = '✅ Copied!';
+    setTimeout(() => btn.textContent = '📋 Copy Prompt', 2000);
+  });
+}
+
+// ── RUN AGENT ─────────────────────────────────────────────────────────────
+function runAgent() {
+  const story = document.getElementById('user-story').value.trim();
+  const errEl = document.getElementById('error-box');
+  errEl.style.display = 'none';
+
+  // Validate
+  let hasSchema = false;
+  if (schemaMode === 'manual') {
+    hasSchema = Array.from(document.querySelectorAll('.table-row textarea')).some(t => t.value.trim());
+  } else if (schemaMode === 'csv') {
+    hasSchema = Object.keys(csvSchemas).length > 0;
+  } else if (schemaMode === 'sql') {
+    hasSchema = document.getElementById('sql-input').value.trim().length > 0;
+  }
+
+  if (!story) {
+    errEl.textContent = '⚠ Please enter a user story or requirement in Step 02.';
+    errEl.style.display = 'block';
+    return;
+  }
+  if (!hasSchema) {
+    errEl.textContent = '⚠ Please add at least one data table / schema in Step 01.';
+    errEl.style.display = 'block';
+    return;
+  }
+
+  const prompt = buildPrompt();
+
+  // Use sendPrompt if available (Claude artifact context)
+  if (typeof sendPrompt === 'function') {
+    sendPrompt(prompt);
+    const btn = document.getElementById('run-btn');
+    btn.innerHTML = '<span class="spinner"></span> &nbsp;Sending...';
+    btn.disabled = true;
+    setTimeout(() => {
+      btn.innerHTML = '▶ &nbsp;Send to Claude';
+      btn.disabled = false;
+    }, 3000);
+  } else {
+    // Standalone mode — copy to clipboard
+    navigator.clipboard.writeText(prompt).then(() => {
+      const btn = document.getElementById('run-btn');
+      btn.innerHTML = '✅ Copied — Paste into Claude';
+      btn.style.background = 'var(--green)';
+      setTimeout(() => {
+        btn.innerHTML = '▶ &nbsp;Send to Claude';
+        btn.style.background = '';
+        btn.disabled = false;
+      }, 3000);
+    });
+    errEl.style.display = 'block';
+    errEl.style.background = '#00e5a010';
+    errEl.style.borderColor = '#00e5a040';
+    errEl.style.color = 'var(--green)';
+    errEl.textContent = '✅ Prompt copied to clipboard! Paste it into your Claude chat to run the analysis.';
+  }
+}
+
+// ── UTILS ─────────────────────────────────────────────────────────────────
+function escapeHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+</script>
+</body>
+</html>
